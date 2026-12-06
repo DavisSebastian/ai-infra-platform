@@ -117,4 +117,4 @@ The `test-week07` job runs the 29 tests on the committed baseline with the stand
 - **The baseline ages.** It should be refreshed deliberately, for example when a new champion is promoted.
 - **Privacy.** Records keep prompt and answer text. Fine for this project with the log off by default; a product would need consent and a retention policy.
 
-Next, Week 8: act on the verdict. An alert sets green's traffic to 0 automatically.
+Next, [Week 8](../week08-auto-rollback/README.md): act on the verdict. An alert sets green's traffic to 0 automatically.

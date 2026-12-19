@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From git push to AWS</title>
+<meta name="claude:search" content="A step-by-step explainer of how code travels from git push to running containers on AWS. An interactive pipeline diagram walks through GitHub, GitHub Actions, Docker build, a container registry, ECS or EKS, EC2 or Fargate and a load balancer, with Java and Spring analogies. Also compares EC2, ECS, Fargate and EKS, shows a zero-downtime rollout and an example deploy workflow. A CI/CD and DevOps primer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0b1714);--ink:light-dark(#10201c,#e6eeeb);--mut:light-dark(#4b5d58,#9fb3ad);
+--line:light-dark(#d6e0dd,#23352f);--soft:light-dark(#f2f6f4,#12221e);
+--g:#00463c;--gk:light-dark(#00463c,#7fd1b9);--lime:#e6f5c8;--coral:#ff6f59;--hero:light-dark(#00463c,#00332c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,4.6vw,52px);max-width:20ch}
+h2{font-size:clamp(28px,3.4vw,40px);margin-bottom:14px;max-width:24ch}
+h3{font-size:19px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:68ch}
+code,pre,.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+code{font-size:.9em;background:var(--soft);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+a{color:var(--gk)}
+.band{padding-block:clamp(36px,5vw,72px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+.lede{font-size:18px;color:var(--mut);max-width:62ch}
+.alt{background:var(--soft)}
+
+/* hero */
+.hero{background:var(--hero);color:#fff;padding-bottom:28px}
+.hero .lede{color:#cfe3da}
+.hero h1{color:#fff}
+.nav{display:flex;gap:6px;overflow-x:auto;padding:12px max(5vw,16px);background:var(--hero);border-top:1px solid #ffffff22}
+.nav a{flex:none;color:var(--lime);text-decoration:none;font-size:14px;padding:8px 12px;border-radius:99px;border:1px solid #ffffff2e}
+.nav a:hover{background:#ffffff14}
+.dia{overflow-x:auto;margin:26px -4px 0;padding:0 4px}
+.dia svg{display:block;width:100%;min-width:860px;height:auto}
+svg text{font-family:Inter,sans-serif;fill:#fff}
+.zone{fill:#ffffff0d;stroke:#ffffff2a}
+.zl{font-size:17px;fill:var(--lime);font-weight:600}
+.st{cursor:pointer;opacity:.5;transition:opacity .3s}
+.st.on{opacity:1}
+.st .ic{fill:none;stroke:#fff;stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round}
+.st .ic .f{fill:#ffffff22}
+.st.on .ic{stroke:var(--lime)}
+.st .halo{fill:var(--lime);opacity:0;transition:opacity .3s}
+.st.on .halo{opacity:.13}
+.st .nm{font-size:18px;font-weight:600;text-anchor:middle}
+.st .sb{font-size:15.5px;text-anchor:middle;fill:#cfe3da}
+.st .it{font-size:14px;text-anchor:middle;stroke:none;fill:#fff;font-family:"JetBrains Mono",monospace}
+.st:focus{outline:none}.st:focus-visible .halo{opacity:.3}
+.rail{stroke:#ffffff55;stroke-width:2}
+.dot{fill:#ffffff88}
+#tok{transition:transform .7s cubic-bezier(.5,0,.3,1)}
+#tok rect{fill:var(--coral)}
+#tok text{fill:#1a0a06;font:600 15px "JetBrains Mono",monospace;text-anchor:middle}
+
+.ctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:18px}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid #ffffff44;background:transparent;color:#fff;cursor:pointer}
+button:hover{background:#ffffff14}
+button:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+button.pri{background:var(--lime);color:var(--g);border-color:var(--lime)}
+.cnt{margin-left:auto;color:#cfe3da;font-size:14px}
+.panel{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:18px;margin-top:16px;background:#ffffff0f;border:1px solid #ffffff22;border-radius:16px;padding:clamp(16px,2.4vw,28px)}
+.panel h3{font-size:24px;color:#fff}
+.panel p{color:#e4efe9}
+.panel .k{font-size:13px;font-weight:600;color:var(--lime);margin:0 0 4px}
+.panel .fail .k{color:#ffb3a6}
+.panel aside p{font-size:15.5px}
+@media(max-width:760px){.panel{grid-template-columns:minmax(0,1fr)}.cnt{margin-left:0;width:100%}}
+
+/* push section */
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:start}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+ol.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+ol.steps li{counter-increment:s;position:relative;padding:0 0 18px 48px;border-left:2px solid var(--line);margin-left:15px}
+ol.steps li:last-child{border-color:transparent}
+ol.steps li::before{content:counter(s);position:absolute;left:-16px;top:-2px;width:30px;height:30px;border-radius:50%;background:var(--g);color:#fff;font:700 14px "Inter Tight";display:grid;place-items:center}
+ol.steps li b{display:block;font-size:17px}
+.callout{border-left:4px solid var(--coral);background:var(--soft);padding:16px 18px;border-radius:0 12px 12px 0;margin:18px 0}
+.alt .callout{background:var(--bg)}
+.callout p:last-child{margin:0}
+.ci{border-left-color:var(--gk)}
+.ci .tag{font-weight:700;color:var(--gk)}
+
+/* cast */
+.cast{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:22px}
+.cast button{all:unset;box-sizing:border-box;cursor:pointer;display:block;padding:16px;border-radius:14px;background:var(--bg);border:1px solid var(--line);min-height:44px}
+.cast button:hover{border-color:var(--gk)}
+.cast button:focus-visible{outline:3px solid var(--gk);outline-offset:2px}
+.cast b{font-family:"Inter Tight";font-size:18px;display:block}
+.cast span{display:block;color:var(--mut);font-size:15px;margin-top:4px}
+.cast i{font-style:normal;font-size:13px;color:var(--gk);font-weight:600;display:block;margin-top:8px}
+
+/* docker diagram */
+figure{margin:22px 0 0}
+figcaption{color:var(--mut);font-size:14.5px;margin-top:8px;max-width:70ch}
+.wide{overflow-x:auto}
+.wide svg{display:block;width:100%;min-width:640px;height:auto;color:var(--ink)}
+.wide svg text{fill:currentColor;font-size:14px}
+.wide .b{fill:none;stroke:currentColor;stroke-width:1.8}
+.wide .fill{fill:var(--soft)}
+.wide .acc{fill:var(--coral);stroke:none}
+.wide .gr{fill:var(--g);stroke:none}
+.wide .lbl{font-size:13px;fill:var(--mut)}
+.wide .w{fill:#fff}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:22px}
+@media(max-width:820px){.trio{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--soft);border-radius:14px;padding:18px}
+.alt .card{background:var(--bg)}
+.card .j{font-size:14.5px;color:var(--mut);border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+
+/* responsibility grid */
+.resp{display:grid;gap:10px;margin-top:22px}
+.row{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:14px;align-items:center}
+.row .nm2 b{font-family:"Inter Tight";font-size:18px;display:block}
+.row .nm2 span{font-size:13.5px;color:var(--mut)}
+.cells{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.cells div{padding:10px 8px;font-size:13.5px;border-radius:6px;text-align:center;line-height:1.25}
+.you{background:var(--coral);color:#1a0a06;font-weight:600}
+.aws{background:var(--g);color:#fff}
+.sh{background:repeating-linear-gradient(135deg,var(--g) 0 8px,#2c6a5f 8px 16px);color:#fff}
+.hdr .cells div{background:none;color:var(--mut);font-weight:600;padding:0 4px}
+@media(max-width:640px){.row{grid-template-columns:minmax(0,1fr)}.hdr .nm2{display:none}.cells div{font-size:13px;padding:8px 4px}}
+.key{display:flex;flex-wrap:wrap;gap:16px;margin-top:12px;font-size:14px;color:var(--mut)}
+.key span::before{content:"";display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:6px}
+.key .k1::before{background:var(--coral)}.key .k2::before{background:var(--g)}.key .k3::before{background:repeating-linear-gradient(135deg,var(--g) 0 4px,#2c6a5f 4px 8px)}
+.pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin-top:22px}
+
+table{border-collapse:collapse;width:100%;margin-top:18px;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:"Inter Tight";font-size:15px;color:var(--mut)}
+td:first-child{font-weight:600}
+
+/* rollout bars */
+.roll{display:grid;gap:10px;margin-top:20px}
+.rr{display:grid;grid-template-columns:minmax(0,210px) minmax(0,1fr);gap:14px;align-items:center}
+.rr p{margin:0;font-size:14.5px}
+.rr p b{display:block;font-size:15px}
+.bars{display:flex;gap:4px;flex-wrap:wrap}
+.bars i{width:clamp(28px,6vw,54px);height:30px;border-radius:6px;display:grid;place-items:center;font:600 12.5px Inter;font-style:normal}
+.o{background:var(--mut);color:var(--bg)}
+.od{background:repeating-linear-gradient(135deg,var(--mut) 0 5px,transparent 5px 10px);color:var(--ink);border:1px solid var(--mut)}
+.n{background:var(--g);color:#fff}
+.ns{border:2px dashed var(--g);color:var(--gk)}
+@media(max-width:640px){.rr{grid-template-columns:minmax(0,1fr)}}
+
+/* code */
+.code{position:relative;margin-top:18px}
+pre{background:#0b1f1b;color:#e1ece8;padding:18px;border-radius:14px;font-size:13.5px;line-height:1.55;margin:0}
+pre .c{color:#8fb7aa}
+.copy{position:absolute;top:10px;right:10px;background:#ffffff14;color:#fff;border-color:#ffffff33;min-height:36px;padding:0 12px;font-size:13px}
+
+/* your repo strip */
+.strip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;margin-top:22px}
+.strip div{border-radius:10px;padding:12px 10px;font-size:14px;line-height:1.3;min-height:92px}
+.strip .done{background:var(--g);color:#fff}
+.strip .todo{border:2px dashed var(--coral)}
+.strip small{display:block;font-size:13px;opacity:.85;margin-top:6px}
+@media(max-width:900px){.strip{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:480px){.strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.foot{color:var(--mut);font-size:14px}
+@media (prefers-reduced-motion:reduce){#tok,.st,.st .halo{transition:none}html{scroll-behavior:auto}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut);font-weight:600}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero" id="top">
+<div class="in">
+<h1>From <span class="mono">git push</span> to live on AWS is eight hand-offs</h1>
+<p class="lede" style="margin-top:14px">Git only moves code. GitHub announces it, Actions tests and builds it, Docker packages it, a registry stores it, and AWS runs it and sends users to it. Step through the trip below: click a station or use the buttons.</p>
+
+<div class="dia">
+<svg viewBox="0 0 1240 300" role="img" aria-label="Pipeline: laptop, GitHub repo, Actions runner, Docker build, ECR registry, ECS or EKS, EC2 or Fargate, load balancer. A coral token moves along it, changing from a commit into an image and then running containers.">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ffffff99"/></marker></defs>
+<rect class="zone" x="10" y="10" width="160" height="282" rx="16"/>
+<rect class="zone" x="182" y="10" width="432" height="282" rx="16"/>
+<rect class="zone" x="626" y="10" width="606" height="282" rx="16"/>
+<text class="zl" x="26" y="38">Your machine</text>
+<text class="zl" x="198" y="38">GitHub</text>
+<text class="zl" x="642" y="38">AWS</text>
+
+<g class="rail">
+<line x1="91" y1="200" x2="1130" y2="200"/>
+</g>
+<g id="arrows"></g>
+
+<g class="st" data-i="0" transform="translate(91 112)" tabindex="0" role="button" aria-label="Step 1, your laptop">
+<circle class="halo" r="54"/>
+<g class="ic"><rect class="f" x="-40" y="-34" width="80" height="52" rx="5"/><path d="M-50 24h100l-8 10h-84z"/></g>
+<text class="it" y="-3">git push</text>
+<text class="nm" y="142">Your laptop</text><text class="sb" y="164">commit + push</text>
+</g>
+<g class="st" data-i="1" transform="translate(262 112)" tabindex="0" role="button" aria-label="Step 2, GitHub repo">
+<circle class="halo" r="54"/>
+<g class="ic"><path class="f" d="M-28 -38h42l16 16v60h-58z"/><path d="M14 -38v16h16"/><path d="M-17 -10h34M-17 4h34M-17 18h22"/></g>
+<text class="nm" y="142">GitHub repo</text><text class="sb" y="164">push event</text>
+</g>
+<g class="st" data-i="2" transform="translate(400 112)" tabindex="0" role="button" aria-label="Step 3, Actions runner">
+<circle class="halo" r="54"/>
+<g class="ic"><rect class="f" x="-36" y="-36" width="72" height="72" rx="9"/><path d="M-22 -16l6 6 10-10M-22 10l6 6 10-10M4 -12h16M4 14h16"/></g>
+<text class="nm" y="142">Actions runner</text><text class="sb" y="164">lint + tests</text>
+</g>
+<g class="st" data-i="3" transform="translate(538 112)" tabindex="0" role="button" aria-label="Step 4, Docker build">
+<circle class="halo" r="54"/>
+<g class="ic"><rect x="-38" y="-38" width="76" height="15" rx="3"/><rect x="-38" y="-18" width="76" height="15" rx="3"/><rect x="-38" y="2" width="76" height="15" rx="3"/><rect class="f" x="-38" y="22" width="76" height="15" rx="3"/></g>
+<text class="nm" y="142">Docker build</text><text class="sb" y="164">image + tag</text>
+</g>
+<g class="st" data-i="4" transform="translate(712 112)" tabindex="0" role="button" aria-label="Step 5, ECR registry">
+<circle class="halo" r="54"/>
+<g class="ic"><rect x="-42" y="-40" width="84" height="80" rx="6"/><path d="M-42 -12h84M-42 14h84"/><rect class="f" x="-32" y="-31" width="18" height="17" rx="2"/><rect class="f" x="-9" y="-31" width="18" height="17" rx="2"/><rect class="f" x="-32" y="-5" width="18" height="17" rx="2"/><rect class="f" x="14" y="-5" width="18" height="17" rx="2"/><rect class="f" x="-9" y="20" width="18" height="15" rx="2"/></g>
+<text class="nm" y="142">ECR registry</text><text class="sb" y="164">stores image</text>
+</g>
+<g class="st" data-i="5" transform="translate(852 112)" tabindex="0" role="button" aria-label="Step 6, ECS or EKS">
+<circle class="halo" r="54"/>
+<g class="ic"><rect class="f" x="-32" y="-36" width="64" height="76" rx="6"/><rect x="-13" y="-43" width="26" height="12" rx="3"/></g>
+<text class="it" y="-6">want 3</text><text class="it" y="16">have 2</text>
+<text class="nm" y="142">ECS / EKS</text><text class="sb" y="164">desired state</text>
+</g>
+<g class="st" data-i="6" transform="translate(992 112)" tabindex="0" role="button" aria-label="Step 7, EC2 or Fargate">
+<circle class="halo" r="54"/>
+<g class="ic"><rect x="-46" y="-40" width="92" height="36" rx="5"/><rect x="-46" y="4" width="92" height="36" rx="5"/><rect class="f" x="-36" y="-31" width="17" height="17" rx="2"/><rect class="f" x="-14" y="-31" width="17" height="17" rx="2"/><rect class="f" x="-36" y="13" width="17" height="17" rx="2"/><path d="M32 -22h4M32 22h4"/></g>
+<text class="nm" y="142">EC2 / Fargate</text><text class="sb" y="164">runs containers</text>
+</g>
+<g class="st" data-i="7" transform="translate(1130 112)" tabindex="0" role="button" aria-label="Step 8, load balancer">
+<circle class="halo" r="54"/>
+<g class="ic"><circle class="f" cx="-26" cy="0" r="15"/><path d="M-11 -4L28 -28M-11 0H28M-11 4L28 28"/><circle cx="34" cy="-30" r="6"/><circle cx="34" cy="0" r="6"/><circle cx="34" cy="30" r="6"/></g>
+<text class="nm" y="142">Load balancer</text><text class="sb" y="164">shifts traffic</text>
+</g>
+
+<g id="tok" style="transform:translate(91px,200px)"><rect x="-76" y="-15" width="152" height="30" rx="15"/><text id="tokt" y="5">commit a1b2c3</text></g>
+</svg>
+</div>
+
+<div class="ctl">
+<button id="prev" type="button">Previous</button>
+<button id="play" type="button" class="pri">Play the trip</button>
+<button id="next" type="button">Next</button>
+<span class="cnt" id="cnt">Step 1 of 8</span>
+</div>
+
+<div class="panel" aria-live="polite">
+<div>
+<h3 id="pt">You run git push</h3>
+<p id="pw">Git works out which commits the remote doesn't have yet, compresses them into a "packfile" and sends it over HTTPS or SSH. GitHub stores them and moves the branch pointer <code>main</code> to your new commit hash. That is all Git does: it knows nothing about Docker or AWS.</p>
+</div>
+<aside>
+<p class="k">Java analogy</p>
+<p id="pj">Like pushing to a shared SVN or Nexus: you hand over a versioned thing. But here it's source code, not a built JAR. Building happens later, on someone else's machine.</p>
+<div class="fail"><p class="k">What can go wrong here</p><p id="pf">"Rejected: non-fast-forward" means someone pushed first; pull or rebase, then push again. Branch protection may also refuse direct pushes to main, so you go through a pull request.</p></div>
+</aside>
+</div>
+</div>
+</header>
+
+<nav class="nav" aria-label="Sections">
+<a href="#push">git push, in detail</a><a href="#cast">Who does what</a><a href="#docker">Images and containers</a><a href="#aws">EC2, ECS, EKS, Fargate</a><a href="#rollout">Zero-downtime rollout</a><a href="#access">Keys and permissions</a><a href="#pipeline">A real deploy workflow</a><a href="#repo">This repo today</a><a href="index.html">All weekly write-ups</a>
+</nav>
+
+<section class="band" id="push">
+<div class="in two">
+<div>
+<h2>git push moves a pointer; everything else is a reaction to it</h2>
+<p class="lede">The single most useful idea: deployment is a chain of systems, each listening for the one before it. Git is only the first link.</p>
+<div class="callout"><p><b>Think of it as event-driven.</b> Your push publishes an event. GitHub Actions is a subscriber. The deploy step publishes a new "desired state" to AWS. AWS's scheduler is another subscriber that makes reality match. Nobody calls anybody directly.</p></div>
+</div>
+<ol class="steps">
+<li><b>Commit, locally</b>A commit is a snapshot of every file plus a parent pointer, named by its SHA hash (like <code>a1b2c3…</code>). It lives only in your <code>.git</code> folder.</li>
+<li><b>Negotiate</b>Your Git asks GitHub "what's your <code>main</code>?" and compares histories to find just the missing objects.</li>
+<li><b>Send a packfile</b>The missing objects go up, compressed, over HTTPS (token) or SSH (key). Only differences travel, which is why pushes are fast.</li>
+<li><b>Move the ref</b>GitHub checks your new commit builds on its current <code>main</code>, then moves <code>main</code> to point at it. If not, the push is rejected.</li>
+<li><b>Fire the event</b>GitHub emits a <code>push</code> event: repo, branch, commit SHA, changed files. Every workflow whose <code>on:</code> filter matches is queued.</li>
+</ol>
+</div>
+</section>
+
+<section class="band alt" id="cast">
+<div class="in">
+<h2>Who does what, and when they enter the story</h2>
+<p class="lede">Every tool you asked about, with its one job. Click a card to jump the diagram to its step.</p>
+<div class="cast" id="castg">
+<button type="button" data-s="0"><b>Git</b><span>Version control on your machine. Records snapshots and syncs them with a remote. Nothing more.</span><i>Step 1</i></button>
+<button type="button" data-s="1"><b>GitHub</b><span>The shared remote copy, plus pull requests, reviews, branch protection and an event system.</span><i>Step 2</i></button>
+<button type="button" data-s="2"><b>GitHub Actions</b><span>GitHub's CI/CD engine. Runs YAML workflows on throwaway VMs when events fire.</span><i>Steps 3 to 6</i></button>
+<button type="button" data-s="3"><b>Dockerfile</b><span>The recipe: base OS, dependencies, your code, start command. Checked into the repo.</span><i>Step 4</i></button>
+<button type="button" data-s="3"><b>Docker image</b><span>The packaged result: a read-only, versioned bundle of your app and everything it needs to run.</span><i>Step 4</i></button>
+<button type="button" data-s="4"><b>Registry (ECR, GHCR, Docker Hub)</b><span>A store for images, addressed by name and tag. ECR is AWS's, GHCR is GitHub's.</span><i>Step 5</i></button>
+<button type="button" data-s="5"><b>ECS</b><span>AWS's own container orchestrator. You say "run 3 of this image"; it keeps that true.</span><i>Step 6</i></button>
+<button type="button" data-s="5"><b>EKS</b><span>AWS-managed Kubernetes. Same job as ECS, using the industry-standard, portable API.</span><i>Step 6</i></button>
+<button type="button" data-s="6"><b>EC2</b><span>Virtual machines you rent by the second. The actual computers containers run on.</span><i>Step 7</i></button>
+<button type="button" data-s="6"><b>Fargate</b><span>"EC2 you never see": AWS picks and patches the machine; you only give it containers.</span><i>Step 7</i></button>
+<button type="button" data-s="6"><b>Container</b><span>A running image: an isolated process with its own files and network, sharing the host's kernel.</span><i>Step 7</i></button>
+<button type="button" data-s="7"><b>Load balancer (ALB)</b><span>One public address that spreads requests over healthy containers and drains old ones.</span><i>Step 8</i></button>
+</div>
+</div>
+</section>
+
+<section class="band" id="docker">
+<div class="in">
+<h2>Image, container, registry: build once, run the same thing everywhere</h2>
+<p class="lede">Docker solves "works on my machine" by shipping the machine's contents along with the code. The image built in CI is byte-for-byte what runs in production.</p>
+<figure>
+<div class="wide">
+<svg viewBox="0 0 1000 230" role="img" aria-label="A Dockerfile is built into an image made of layers, pushed to a registry, then pulled and run as three identical containers on two hosts.">
+<defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<rect class="b fill" x="10" y="40" width="150" height="150" rx="10"/>
+<text x="24" y="66" font-weight="600">Dockerfile</text>
+<text x="24" y="96" class="lbl" font-family="JetBrains Mono">FROM python:3.12</text>
+<text x="24" y="118" class="lbl" font-family="JetBrains Mono">COPY uv.lock .</text>
+<text x="24" y="140" class="lbl" font-family="JetBrains Mono">RUN uv sync</text>
+<text x="24" y="162" class="lbl" font-family="JetBrains Mono">COPY gateway/</text>
+<line class="b" x1="166" y1="115" x2="236" y2="115" marker-end="url(#a2)"/><text x="172" y="104" class="lbl">docker build</text>
+<rect class="gr" x="250" y="52" width="170" height="28" rx="4"/><text class="w" x="262" y="71">base OS layer</text>
+<rect class="gr" x="250" y="84" width="170" height="28" rx="4" opacity=".85"/><text class="w" x="262" y="103">dependencies</text>
+<rect class="gr" x="250" y="116" width="170" height="28" rx="4" opacity=".7"/><text class="w" x="262" y="135">your code</text>
+<rect class="acc" x="250" y="148" width="170" height="28" rx="4"/><text x="262" y="167" style="fill:#1a0a06">tag: sha-a1b2c3</text>
+<text x="250" y="200" class="lbl">image = stacked, cached layers</text>
+<line class="b" x1="426" y1="115" x2="500" y2="115" marker-end="url(#a2)"/><text x="432" y="104" class="lbl">docker push</text>
+<rect class="b fill" x="514" y="50" width="170" height="130" rx="10"/>
+<text x="530" y="76" font-weight="600">Registry (ECR)</text>
+<text x="530" y="104" class="lbl" font-family="JetBrains Mono">gateway:sha-9f8e7d</text>
+<text x="530" y="128" class="lbl" font-family="JetBrains Mono">gateway:sha-a1b2c3</text>
+<text x="530" y="152" class="lbl" font-family="JetBrains Mono">gateway:latest</text>
+<line class="b" x1="690" y1="115" x2="760" y2="115" marker-end="url(#a2)"/><text x="694" y="104" class="lbl">pull + run</text>
+<rect class="b" x="774" y="30" width="216" height="80" rx="8"/><text x="786" y="50" class="lbl">EC2 host A</text>
+<rect class="acc" x="786" y="60" width="90" height="38" rx="5"/><text x="796" y="84" style="fill:#1a0a06;font-size:13px">container</text>
+<rect class="acc" x="886" y="60" width="90" height="38" rx="5"/><text x="896" y="84" style="fill:#1a0a06;font-size:13px">container</text>
+<rect class="b" x="774" y="124" width="216" height="80" rx="8"/><text x="786" y="144" class="lbl">EC2 host B</text>
+<rect class="acc" x="786" y="154" width="90" height="38" rx="5"/><text x="796" y="178" style="fill:#1a0a06;font-size:13px">container</text>
+</svg>
+</div>
+<figcaption>One image, three identical containers. Each layer is cached, so changing only your code rebuilds and re-uploads only the top layer.</figcaption>
+</figure>
+<div class="trio">
+<div class="card"><h3>Image</h3><p>A frozen, read-only package: a slice of Linux, Python, your dependencies and your code, plus the command to start it. Identified by a tag (<code>sha-a1b2c3</code>, changeable) and a digest (<code>sha256:…</code>, never changes).</p><p class="j">Java: a fat JAR that also contains the JVM and the OS libraries it needs. Nothing to install on the server first.</p></div>
+<div class="card"><h3>Container</h3><p>An image that is running. Linux gives it its own filesystem, process list and network, but it shares the host's kernel, so it starts in under a second, unlike a VM that boots a whole OS. Throw it away anytime; start a new one from the same image.</p><p class="j">Java: <code>java -jar app.jar</code> as a process, but sealed off from everything else on the box.</p></div>
+<div class="card"><h3>Registry</h3><p>Where images live between "built" and "running". CI pushes; servers pull. Only missing layers move each way. ECR sits inside your AWS account, so ECS can pull from it with IAM permissions and no passwords.</p><p class="j">Java: Nexus, Artifactory or Maven Central, but for images instead of JARs.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="aws">
+<div class="in">
+<h2>EC2, ECS, EKS, Fargate: the difference is what you still have to manage</h2>
+<p class="lede">They are not competitors at the same level. EC2 is the computer. ECS and EKS are the managers that decide which container runs on which computer. Fargate is a way to not own the computers at all.</p>
+<div class="resp" id="resp">
+<div class="row hdr"><div class="nm2"></div><div class="cells"><div>Physical servers</div><div>OS and patching</div><div>Placing and restarting containers</div><div>Your container</div></div></div>
+<div class="row"><div class="nm2"><b>EC2 alone</b><span>A rented VM; you SSH in and run things</span></div><div class="cells"><div class="aws">AWS</div><div class="you">You</div><div class="you">You (scripts, systemd)</div><div class="you">You</div></div></div>
+<div class="row"><div class="nm2"><b>ECS on EC2</b><span>ECS schedules onto your VMs</span></div><div class="cells"><div class="aws">AWS</div><div class="you">You</div><div class="aws">AWS (ECS)</div><div class="you">You</div></div></div>
+<div class="row"><div class="nm2"><b>ECS on Fargate</b><span>No VMs to see</span></div><div class="cells"><div class="aws">AWS</div><div class="aws">AWS</div><div class="aws">AWS (ECS)</div><div class="you">You</div></div></div>
+<div class="row"><div class="nm2"><b>EKS on EC2</b><span>Managed Kubernetes on your VMs</span></div><div class="cells"><div class="aws">AWS</div><div class="you">You (node groups)</div><div class="sh">Shared: AWS runs the control plane, you write the k8s config</div><div class="you">You</div></div></div>
+</div>
+<div class="key"><span class="k1">You manage it</span><span class="k2">AWS manages it</span><span class="k3">Shared</span></div>
+
+<div class="pick">
+<div class="card"><h3>EC2 alone</h3><p>One box, full control. Fine for a GPU experiment, like the Week 3 RTX 4090 rental. Painful at 20 boxes: you'd be rebuilding ECS by hand.</p></div>
+<div class="card"><h3>ECS + Fargate</h3><p>The shortest path from image to running service on AWS. No servers, no cluster to tune. No GPUs, though.</p></div>
+<div class="card"><h3>ECS on EC2</h3><p>When you need GPU instances or cheaper capacity at scale, but still want AWS's simpler orchestrator.</p></div>
+<div class="card"><h3>EKS</h3><p>When a company standardises on Kubernetes. Most AI-infra stacks (KServe, vLLM, GPU operators, autoscalers like KEDA) assume Kubernetes, so this is where this roadmap heads.</p></div>
+</div>
+
+<h3 style="margin-top:34px">Same ideas, two vocabularies</h3>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Concept</th><th>ECS</th><th>EKS (Kubernetes)</th><th>Java-world analogy</th></tr></thead>
+<tbody>
+<tr><td>The pool of machines</td><td>Cluster</td><td>Cluster of nodes</td><td>Your server farm</td></tr>
+<tr><td>How to run my app</td><td>Task definition (JSON)</td><td>Pod spec in a Deployment (YAML)</td><td>Deployment descriptor plus JVM flags</td></tr>
+<tr><td>One running copy</td><td>Task</td><td>Pod</td><td>One JVM instance</td></tr>
+<tr><td>Keep N copies alive</td><td>Service</td><td>Deployment and ReplicaSet</td><td>A cluster manager that restarts dead nodes</td></tr>
+<tr><td>Stable address for traffic</td><td>ALB target group</td><td>Service and Ingress</td><td>The load-balancer VIP in front of Tomcats</td></tr>
+<tr><td>Agent on each machine</td><td>ECS agent</td><td>kubelet</td><td>A node agent like a Jenkins agent</td></tr>
+</tbody>
+</table>
+</div>
+<div class="callout"><p><b>The core trick of both is a control loop.</b> You never say "start a container on host B". You declare a desired state ("3 copies of revision 42") and a loop keeps comparing it with reality, starting or killing containers until they match. If a host dies at 3 a.m., the loop notices "have 2, want 3" and fixes it without you.</p></div>
+</div>
+</section>
+
+<section class="band" id="rollout">
+<div class="in">
+<h2>A rolling deploy swaps containers without a single failed request</h2>
+<p class="lede">What ECS does after your pipeline registers revision 42, with ECS's defaults (keep 100% healthy, allow up to 200% during the swap).</p>
+<div class="roll">
+<div class="rr"><p><b>Before</b>3 old tasks serve traffic</p><div class="bars"><i class="o">v41</i><i class="o">v41</i><i class="o">v41</i></div></div>
+<div class="rr"><p><b>Start new</b>3 new tasks pull the image and boot; no traffic yet</p><div class="bars"><i class="o">v41</i><i class="o">v41</i><i class="o">v41</i><i class="ns">v42</i><i class="ns">v42</i><i class="ns">v42</i></div></div>
+<div class="rr"><p><b>Health check</b>ALB calls <code>/health</code>; passing tasks join the pool</p><div class="bars"><i class="o">v41</i><i class="o">v41</i><i class="o">v41</i><i class="n">v42</i><i class="n">v42</i><i class="n">v42</i></div></div>
+<div class="rr"><p><b>Drain old</b>No new requests to v41; in-flight ones finish</p><div class="bars"><i class="od">v41</i><i class="od">v41</i><i class="od">v41</i><i class="n">v42</i><i class="n">v42</i><i class="n">v42</i></div></div>
+<div class="rr"><p><b>Done</b>Old tasks stopped</p><div class="bars"><i class="n">v42</i><i class="n">v42</i><i class="n">v42</i></div></div>
+</div>
+<div class="callout"><p><b>If v42 never passes its health check,</b> the deployment circuit breaker stops it and rolls back to v41. This project built the same ideas by hand in <a href="week06.html">Week 6</a> (Blue/Green) and <a href="week08.html">Week 8</a> (auto-rollback); on AWS they are settings on the service and the load balancer.</p></div>
+</div>
+</section>
+
+<section class="band alt" id="access">
+<div class="in">
+<h2>Three permissions make the chain work, and none of them is a stored password</h2>
+<p class="lede">Every arrow in the diagram is one system talking to another, so each needs proof of who it is. On AWS that proof is an IAM role: a set of permissions that a trusted party can temporarily borrow.</p>
+<div class="trio">
+<div class="card"><h3>GitHub to AWS</h3><p>The workflow asks GitHub for a signed OIDC token ("I am repo X, branch main") and trades it with AWS for 1-hour credentials on a deploy role. No AWS keys saved in GitHub secrets.</p><p class="j">Allows: push to ECR, update the ECS service.</p></div>
+<div class="card"><h3>ECS to ECR and secrets</h3><p>The task execution role lets ECS itself pull your image and inject secrets (database password, API keys) from Secrets Manager as environment variables at start-up.</p><p class="j">Java: like Spring Cloud reading secrets at boot instead of hard-coding them in application.properties.</p></div>
+<div class="card"><h3>Your code to AWS</h3><p>The task role is what your running app uses, for example to read from S3 or call Bedrock. The AWS SDK finds it automatically; no keys in code.</p><p class="j">Rule: give each role only what it needs (least privilege).</p></div>
+</div>
+<div class="callout ci"><p><span class="tag">CI/CD concept: </span>short-lived credentials beat stored ones. A leaked long-lived AWS key works until someone notices; a leaked OIDC token is useless in an hour and only works from your repo's branch.</p></div>
+</div>
+</section>
+
+<section class="band" id="pipeline">
+<div class="in">
+<h2>The whole trip in one workflow file</h2>
+<p class="lede">An example deploy job for this project's gateway image. Each step maps to a station in the diagram. Account number, region and names are placeholders.</p>
+<div class="code"><button class="copy" type="button" data-c="wf">Copy</button>
+<pre id="wf"><span class="c"># .github/workflows/deploy-gateway.yml   (steps 2 to 8)</span>
+name: Deploy gateway to ECS
+on:
+  push:
+    branches: [main]          <span class="c"># step 2: react to the push event</span>
+
+permissions:
+  id-token: write             <span class="c"># may ask GitHub for an OIDC token</span>
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  CLUSTER: ai-infra
+  SERVICE: gateway
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest    <span class="c"># step 3: a fresh VM</span>
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Borrow the deploy role (no stored keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/github-deploy
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push the image   <span class="c"># steps 4 and 5</span>
+        run: |
+          IMAGE=${{ steps.ecr.outputs.registry }}/gateway:sha-${{ github.sha }}
+          docker build -f gateway/Dockerfile -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Write the new image into the task definition
+        id: td
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: deploy/task-definition.json
+          container-name: gateway
+          image: ${{ env.IMAGE }}
+
+      - name: Deploy and wait until healthy   <span class="c"># steps 6 to 8</span>
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.td.outputs.task-definition }}
+          cluster: ${{ env.CLUSTER }}
+          service: ${{ env.SERVICE }}
+          wait-for-service-stability: true</pre></div>
+<p style="margin-top:18px">The task definition it edits is the "how to run my app" file, kept in the repo:</p>
+<div class="code"><button class="copy" type="button" data-c="td">Copy</button>
+<pre id="td">{
+  "family": "gateway",
+  "requiresCompatibilities": ["FARGATE"],
+  "networkMode": "awsvpc",
+  "cpu": "512", "memory": "1024",
+  "executionRoleArn": "arn:aws:iam::123456789012:role/ecsTaskExecutionRole",
+  "containerDefinitions": [{
+    "name": "gateway",
+    "image": "replaced-by-the-workflow",
+    "portMappings": [{ "containerPort": 8000 }],
+    "environment": [{ "name": "REDIS_URL", "value": "redis://my-cache:6379" }],
+    "secrets": [{ "name": "API_KEY", "valueFrom": "arn:aws:secretsmanager:...:gateway-api-key" }]
+  }]
+}</pre></div>
+<div class="callout ci"><p><span class="tag">CI/CD concept: </span>the image is tagged with the commit SHA, never just <code>latest</code>. Then "what's running in prod?" has an exact answer, and rolling back means pointing the service at the previous SHA, with no rebuild.</p></div>
+</div>
+</section>
+
+<section class="band alt" id="repo">
+<div class="in">
+<h2>This repo already does five of the eight steps</h2>
+<p class="lede">Since Week 4, every push to main that touches the gateway builds its image and publishes it to GHCR with a <code>sha-</code> tag. What's missing is telling a cloud to run it.</p>
+<div class="strip">
+<div class="done">1. git push<small>you</small></div>
+<div class="done">2. push event<small>on: push, paths filter</small></div>
+<div class="done">3. Actions runner<small>ci.yml: lint, tests, Redis</small></div>
+<div class="done">4. Docker build<small>docker-image-gateway.yml</small></div>
+<div class="done">5. Registry<small>GHCR, sha- tags</small></div>
+<div class="todo">6. ECS service<small>not yet</small></div>
+<div class="todo">7. Fargate or EC2<small>not yet</small></div>
+<div class="todo">8. Load balancer<small>not yet</small></div>
+</div>
+<div class="two" style="margin-top:30px">
+<div>
+<h3>Try it, small</h3>
+<p>Pull the image this repo's CI published and run it exactly as a server would: <code>docker pull ghcr.io/davissebastian/ai-infra-platform/gateway:latest</code>, then <code>docker run</code> it next to Redis. You'll be doing step 7 by hand.</p>
+</div>
+<div>
+<h3>Try it, real</h3>
+<p>Add a manual-trigger (<code>workflow_dispatch</code>) deploy job that runs the gateway as one Fargate task behind an ALB, with an OIDC deploy role. Fargate and the ALB bill by the hour, so tear them down after.</p>
+</div>
+</div>
+<p class="foot" style="margin-top:28px">ECS defaults and Action versions are as of late 2026; check AWS's docs before relying on exact numbers. <a href="#top">Back to the diagram</a> &middot; <a href="index.html">All weekly write-ups</a> &middot; <a href="https://github.com/DavisSebastian/ai-infra-platform">Source on GitHub</a></p>
+</div>
+</section>
+
+<script>
+{
+const S=[
+{x:91,tok:"commit a1b2c3",t:"You run git push",
+w:"Git works out which commits the remote doesn't have yet, compresses them into a \"packfile\" and sends it over HTTPS or SSH. GitHub stores them and moves the branch pointer main to your new commit hash. That is all Git does: it knows nothing about Docker or AWS.",
+j:"Like pushing to a shared SVN or Nexus: you hand over a versioned thing. But here it's source code, not a built JAR. Building happens later, on someone else's machine.",
+f:"\"Rejected: non-fast-forward\" means someone pushed first; pull or rebase, then push again. Branch protection may also refuse direct pushes to main, so you go through a pull request."},
+{x:262,tok:"commit a1b2c3",t:"GitHub stores it and announces it",
+w:"GitHub is the shared copy of the repo plus a platform around it: pull requests, reviews, branch protection, and an event system. The moment main moves, it emits a push event carrying the branch, commit SHA and changed files. Every workflow whose \"on:\" filter matches gets queued.",
+j:"Like a Spring ApplicationEvent published after a save. Workflows are @EventListener methods with conditions: on push, only branch main, only when gateway/** changed.",
+f:"Workflow never started? The filter didn't match: wrong branch, or a paths filter that excludes the files you changed."},
+{x:400,tok:"commit a1b2c3",t:"A fresh VM runs your workflow",
+w:"GitHub Actions hands the job to a runner: a brand-new Ubuntu VM. It checks out exactly that commit and runs the steps in .github/workflows/*.yml: install dependencies, lint, run tests. When the job ends the VM is destroyed, so every run starts clean and nothing leaks between builds.",
+j:"A Jenkins agent running mvn verify, except the pipeline is a YAML file in the repo, versioned and reviewed with the code it builds.",
+f:"A failing test stops the pipeline here, and nothing is built or deployed. That's the whole point of CI: broken code never reaches the later stations."},
+{x:538,tok:"image sha-a1b2c3",t:"Docker turns the commit into an image",
+w:"docker build follows the Dockerfile line by line: start from a base image, copy the lockfile, install dependencies, copy your code, set the start command. Each line becomes a cached layer. The output is one image, tagged with the commit SHA so you always know exactly which code is inside.",
+j:"A fat JAR that also bundles the JVM and the Linux libraries it needs. The server installs nothing; it just runs the package.",
+f:"A dependency fails to install, or the image works on your Mac (arm64) but not on servers (amd64). Build for the platform you will run on."},
+{x:712,tok:"image sha-a1b2c3",t:"The image is pushed to a registry",
+w:"docker push uploads only the layers the registry doesn't already have, to ECR (AWS's registry), GHCR or Docker Hub. The image is now addressable as <account>.dkr.ecr.<region>.amazonaws.com/gateway:sha-a1b2c3, and by a digest (sha256:…) that can never change.",
+j:"Deploying a JAR to Nexus or Artifactory. Build once, then promote the same artifact to staging and production; never rebuild per environment.",
+f:"Permission denied: CI needs the right to push (an IAM role), and the servers later need the right to pull."},
+{x:852,tok:"task def rev 42",t:"Your pipeline tells ECS what should run",
+w:"The pipeline registers revision 42 of the task definition (image, CPU, memory, port, env vars, secrets) and points the ECS service at it. The service is a standing promise: \"keep 3 healthy copies of revision 42 running\". ECS's scheduler sees want 3 of v42, have 0, and starts acting. On EKS the same thing is kubectl apply of a Deployment.",
+j:"A deployment descriptor handed to an app-server cluster manager that keeps N instances alive and restarts any that die.",
+f:"A bad task definition (wrong port, missing secret, too little memory) makes tasks start and die in a loop."},
+{x:992,tok:"3 containers",t:"Containers start on real machines",
+w:"ECS picks hosts with free CPU and memory: your EC2 instances (each running the ECS agent and a container runtime) or Fargate, where AWS owns machines you never see. The host pulls the image from ECR and starts the container: an isolated process with its own files and network, sharing the host's Linux kernel.",
+j:"Running java -jar app.jar on a box, except the box was chosen for you and everything the app needs is already inside the image.",
+f:"No capacity left in the cluster, the image pull is denied, or the container exits on boot (a crash, or killed for using too much memory)."},
+{x:1130,tok:"live",t:"The load balancer switches traffic over",
+w:"The Application Load Balancer health-checks each new container, for example GET /health. Only after it passes does it get real requests. ECS then drains the old containers: no new requests, wait for in-flight ones to finish, then stop them. Users see no gap.",
+j:"A rolling restart behind nginx or an F5, where each node rejoins the pool only once its actuator /health says UP.",
+f:"Health check never passes: the deployment circuit breaker rolls back to the previous revision automatically."}
+];
+const $=id=>document.getElementById(id);
+const st=[...document.querySelectorAll('.st')],tok=$('tok');
+let cur=0,timer=null;
+const ar=$('arrows');
+ar.innerHTML=S.slice(0,-1).map((s,i)=>`<line x1="${s.x+16}" y1="200" x2="${S[i+1].x-16}" y2="200" stroke="#ffffff55" stroke-width="2" marker-end="url(#ar)"/><circle class="dot" cx="${s.x}" cy="200" r="6"/>`).join('')+`<circle class="dot" cx="1130" cy="200" r="6"/>`;
+function go(i){
+cur=(i+S.length)%S.length;const s=S[cur];
+st.forEach((g,k)=>g.classList.toggle('on',k===cur));
+tok.style.transform=`translate(${s.x}px,200px)`;
+$('tokt').textContent=s.tok;
+$('pt').textContent=s.t;$('pw').textContent=s.w;$('pj').textContent=s.j;$('pf').textContent=s.f;
+$('cnt').textContent=`Step ${cur+1} of ${S.length}`;
+}
+function stop(){clearInterval(timer);timer=null;$('play').textContent='Play the trip'}
+$('play').addEventListener('click',()=>{if(timer){stop();return}if(cur===S.length-1)go(0);$('play').textContent='Pause';timer=setInterval(()=>{if(cur===S.length-1){stop();return}go(cur+1)},3500)});
+$('next').addEventListener('click',()=>{stop();go(cur+1)});
+$('prev').addEventListener('click',()=>{stop();go(cur-1)});
+st.forEach((g,k)=>{g.addEventListener('click',()=>{stop();go(k)});g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();stop();go(k)}})});
+document.addEventListener('keydown',e=>{if(e.target.closest('input,textarea'))return;if(e.key==='ArrowRight'){stop();go(cur+1)}if(e.key==='ArrowLeft'){stop();go(cur-1)}});
+$('castg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;stop();go(+b.dataset.s);document.getElementById('top').scrollIntoView()});
+document.querySelectorAll('.copy').forEach(b=>b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText($(b.dataset.c).innerText);b.textContent='Copied'}catch(_){b.textContent='Select and copy'}setTimeout(()=>b.textContent='Copy',1800)}));
+go(0);
+}
+</script>
+</body>
+</html>
